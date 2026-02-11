@@ -21,20 +21,18 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 // src/index.ts
 var index_exports = {};
 __export(index_exports, {
-  PrismaClient: () => import_client.PrismaClient,
   createPrismaClient: () => createPrismaClient
 });
 module.exports = __toCommonJS(index_exports);
+var import_extension = require("@prisma/client/extension");
 __reExport(index_exports, require("@prisma/client"), module.exports);
-var import_client = require("@prisma/client");
 var createPrismaClient = () => {
-  return new PrismaClient({
+  return new import_extension.PrismaClient({
     log: process.env.NODE_ENV === "development" ? ["query", "error", "warn"] : ["error"]
   });
 };
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
-  PrismaClient,
   createPrismaClient,
   ...require("@prisma/client")
 });

@@ -1,8 +1,9 @@
+import { PrismaClient } from "@prisma/client/extension";
+
 // Export Prisma Client and types
 export * from "@prisma/client";
 
 // Re-export the client
-export { PrismaClient } from "@prisma/client";
 
 // Database configuration helper
 export const createPrismaClient = () => {
