@@ -8,6 +8,13 @@ import "dotenv/config";
 
 import { prisma } from "@repo/database";
 import { authRoutes } from "./routes/auth";
+import { invitationRoutes } from "./routes/invitations";
+import { memberRoutes } from "./routes/members";
+import { contactRoutes } from "./routes/contacts";
+import { propertyRoutes } from "./routes/properties";
+import { dealRoutes } from "./routes/deals";
+import { activityRoutes } from "./routes/activities";
+import { dashboardRoutes } from "./routes/dashboard";
 import { errorHandler } from "./plugins/errorHandler";
 import { organizationContext } from "./plugins/organizationContext";
 
@@ -79,6 +86,13 @@ async function main() {
 
   // API routes
   app.register(authRoutes, { prefix: "/auth" });
+  app.register(invitationRoutes, { prefix: "/invitations" });
+  app.register(memberRoutes, { prefix: "/members" });
+  app.register(contactRoutes, { prefix: "/contacts" });
+  app.register(propertyRoutes, { prefix: "/properties" });
+  app.register(dealRoutes, { prefix: "/deals" });
+  app.register(activityRoutes, { prefix: "/activities" });
+  app.register(dashboardRoutes, { prefix: "/dashboard" });
 
   // Graceful shutdown
   const closeGracefully = async (signal: string) => {

@@ -1,14 +1,20 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-datasource db {
-  provider = "postgresql"
-}
+// Multi-Tenant SaaS Database Schema
+// Uses Row-Level Security approach with organizationId on all tenant-scoped tables
 
 generator client {
   provider = "prisma-client-js"
-  output = "../generated/client"
+  output   = "../generated/client"
+  previewFeatures = ["postgresqlExtensions"]
 }
+
+datasource db {
+  provider = "postgresql"
+  extensions = [pgcrypto]
+}
+
+// ============================================
+// CORE TENANCY & USER MANAGEMENT
+// ============================================
 
 model Organization {
   id            String   @id @default(cuid())
@@ -47,6 +53,11 @@ model Organization {
   usageMetrics  UsageMetric[]
   invoices      Invoice[]
   webhookEvents WebhookEvent[]
+  contacts      Contact[]
+  properties    Property[]
+  deals         Deal[]
+  activities    Activity[]
+  documents     Document[]
   
   @@index([slug])
   @@index([stripeCustomerId])
@@ -87,6 +98,11 @@ model User {
   passwordResets    PasswordReset[]
   auditLogs         AuditLog[]
   apiKeysCreated    ApiKey[] @relation("ApiKeyCreator")
+  contactsAssigned  Contact[]
+  propertiesListed  Property[]
+  deals             Deal[]
+  activities        Activity[]
+  documentsUploaded Document[]
   
   @@index([email])
   @@index([organizationId])
@@ -471,4 +487,303 @@ model RateLimit {
   @@unique([key, windowStart])
   @@index([key])
   @@index([windowStart])
+}
+
+// ============================================
+// REAL ESTATE CRM
+// ============================================
+
+model Contact {
+  id              String   @id @default(cuid())
+  organizationId  String
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  
+  // Contact Info
+  firstName       String
+  lastName        String
+  email           String?
+  phone           String?
+  
+  // Contact Type
+  type            ContactType @default(BUYER)
+  
+  // Buyer specific
+  budget          Int?     // Max budget in dollars
+  preApproved     Boolean  @default(false)
+  
+  // Seller specific
+  propertyAddress String?
+  listingPrice    Int?
+  
+  // Source tracking
+  source          String   @default("Manual") // Zillow, Referral, Website, etc.
+  
+  // Status
+  status          ContactStatus @default(ACTIVE)
+  
+  // Assigned agent
+  assignedToId    String?
+  assignedTo      User?    @relation(fields: [assignedToId], references: [id])
+  
+  // Notes & Tags
+  notes           String?
+  tags            String[]
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  deletedAt       DateTime?
+  
+  // Relations
+  deals           Deal[]
+  activities      Activity[]
+  
+  @@index([organizationId])
+  @@index([assignedToId])
+  @@index([status])
+  @@index([deletedAt])
+}
+
+enum ContactType {
+  BUYER
+  SELLER
+  VENDOR    // Inspector, lender, etc.
+  PARTNER   // Other agents
+  OTHER
+}
+
+enum ContactStatus {
+  ACTIVE
+  INACTIVE
+  CONVERTED // Became a deal
+}
+
+model Property {
+  id              String   @id @default(cuid())
+  organizationId  String
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  
+  // Address
+  address         String
+  city            String
+  state           String
+  zipCode         String
+  
+  // Property Details
+  type            PropertyType @default(SINGLE_FAMILY)
+  price           Int
+  beds            Int?
+  baths           Float?
+  sqft            Int?
+  lotSize         Float?   // In acres
+  yearBuilt       Int?
+  
+  // Listing Info
+  status          PropertyStatus @default(ACTIVE)
+  mlsNumber       String?
+  
+  // Assigned agent (listing agent)
+  listingAgentId  String?
+  listingAgent    User?    @relation(fields: [listingAgentId], references: [id])
+  
+  // Media
+  images          String[] // URLs
+  description     String?
+  
+  // Timestamps
+  listedAt        DateTime @default(now())
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  deletedAt       DateTime?
+  
+  // Relations
+  deals           Deal[]
+  
+  @@index([organizationId])
+  @@index([listingAgentId])
+  @@index([status])
+  @@index([deletedAt])
+}
+
+enum PropertyType {
+  SINGLE_FAMILY
+  CONDO
+  TOWNHOUSE
+  MULTI_FAMILY
+  LAND
+  COMMERCIAL
+}
+
+enum PropertyStatus {
+  ACTIVE
+  PENDING
+  SOLD
+  OFF_MARKET
+  COMING_SOON
+}
+
+model Deal {
+  id              String   @id @default(cuid())
+  organizationId  String
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  
+  // Deal Info
+  title           String
+  description     String?
+  
+  // Pipeline
+  stage           DealStage @default(NEW_LEAD)
+  probability     Int      @default(0) // Win probability 0-100
+  
+  // Financial
+  value           Int      // Expected commission
+  expectedCloseDate DateTime?
+  actualCloseDate   DateTime?
+  
+  // Deal Type
+  type            DealType @default(BUYER_REP)
+  
+  // Related Records
+  contactId       String
+  contact         Contact  @relation(fields: [contactId], references: [id])
+  propertyId      String?
+  property        Property? @relation(fields: [propertyId], references: [id])
+  
+  // Assigned Agent
+  agentId         String
+  agent           User     @relation(fields: [agentId], references: [id])
+  
+  // Status
+  status          DealStatus @default(OPEN)
+  lostReason      String?  // Why lost
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  deletedAt       DateTime?
+  
+  // Relations
+  activities      Activity[]
+  documents       Document[]
+  
+  @@index([organizationId])
+  @@index([agentId])
+  @@index([contactId])
+  @@index([stage])
+  @@index([status])
+  @@index([deletedAt])
+}
+
+enum DealStage {
+  NEW_LEAD
+  QUALIFIED
+  SHOWING
+  OFFER
+  UNDER_CONTRACT
+  CLOSED
+  LOST
+}
+
+enum DealType {
+  BUYER_REP
+  SELLER_REP
+  DUAL_AGENT
+  REFERRAL
+}
+
+enum DealStatus {
+  OPEN
+  WON
+  LOST
+}
+
+model Activity {
+  id              String   @id @default(cuid())
+  organizationId  String
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  
+  // Activity Details
+  type            ActivityType
+  title           String
+  description     String?
+  outcome         String?
+  
+  // Scheduling
+  scheduledAt     DateTime?
+  completedAt     DateTime?
+  duration        Int?     // Duration in minutes
+  
+  // Reminder
+  reminderAt      DateTime?
+  reminderSent    Boolean  @default(false)
+  
+  // Related Records
+  contactId       String?
+  contact         Contact? @relation(fields: [contactId], references: [id])
+  dealId          String?
+  deal            Deal?    @relation(fields: [dealId], references: [id])
+  
+  // Assigned to
+  assignedToId    String
+  assignedTo      User     @relation(fields: [assignedToId], references: [id])
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  @@index([organizationId])
+  @@index([assignedToId])
+  @@index([dealId])
+  @@index([scheduledAt])
+}
+
+enum ActivityType {
+  CALL
+  EMAIL
+  MEETING
+  SHOWING
+  OPEN_HOUSE
+  TASK
+  NOTE
+  TEXT
+}
+
+model Document {
+  id              String   @id @default(cuid())
+  organizationId  String
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  
+  // File Info
+  name            String
+  fileUrl         String
+  fileType        String
+  fileSize        Int      // In bytes
+  
+  // Document Type
+  type            DocumentType @default(OTHER)
+  
+  // Related Records
+  dealId          String
+  deal            Deal     @relation(fields: [dealId], references: [id])
+  
+  // Uploaded by
+  uploadedById    String
+  uploadedBy      User     @relation(fields: [uploadedById], references: [id])
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  
+  @@index([organizationId])
+  @@index([dealId])
+  @@index([uploadedById])
+}
+
+enum DocumentType {
+  CONTRACT
+  INSPECTION
+  APPRAISAL
+  TITLE
+  DISCLOSURE
+  AGREEMENT
+  OTHER
 }
