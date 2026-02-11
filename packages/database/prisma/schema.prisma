@@ -10,9 +10,465 @@ generator client {
   output = "../generated/client"
 }
 
+model Organization {
+  id            String   @id @default(cuid())
+  name          String
+  slug          String   @unique // URL-friendly identifier
+  logoUrl       String?
+  planId        String?
+  plan          Plan?    @relation(fields: [planId], references: [id])
+  
+  // Stripe integration
+  stripeCustomerId       String? @unique
+  stripeSubscriptionId   String? @unique
+  subscriptionStatus     SubscriptionStatus @default(INCOMPLETE)
+  subscriptionCurrentPeriodStart DateTime?
+  subscriptionCurrentPeriodEnd   DateTime?
+  
+  // Usage & Quotas
+  currentPeriodApiCalls  Int     @default(0)
+  maxApiCalls            Int     @default(1000)
+  currentPeriodStorage   BigInt  @default(0) // in bytes
+  maxStorage             BigInt  @default(1073741824) // 1GB default
+  
+  // Settings
+  settings      Json     @default("{}")
+  
+  // Timestamps
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  deletedAt     DateTime? // Soft delete
+  
+  // Relations
+  users         User[]
+  invitations   Invitation[]
+  auditLogs     AuditLog[]
+  apiKeys       ApiKey[]
+  usageMetrics  UsageMetric[]
+  invoices      Invoice[]
+  webhookEvents WebhookEvent[]
+  
+  @@index([slug])
+  @@index([stripeCustomerId])
+  @@index([subscriptionStatus])
+  @@index([deletedAt])
+}
+
 model User {
-  id            String    @id @default(cuid())
-  name          String?
-  email         String?   @unique
-  emailVerified DateTime?
+  id                String   @id @default(cuid())
+  email             String   @unique
+  passwordHash      String?  // Nullable for SSO users
+  emailVerified     Boolean  @default(false)
+  
+  // Profile
+  firstName         String?
+  lastName          String?
+  avatarUrl         String?
+  timezone          String   @default("UTC")
+  
+  // Organization membership
+  organizationId    String
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  role              OrganizationRole @default(MEMBER)
+  
+  // Two-factor auth
+  twoFactorSecret   String?
+  twoFactorEnabled  Boolean  @default(false)
+  
+  // Timestamps
+  lastLoginAt       DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  deletedAt         DateTime?
+  
+  // Relations
+  sessions          Session[]
+  refreshTokens     RefreshToken[]
+  passwordResets    PasswordReset[]
+  auditLogs         AuditLog[]
+  apiKeysCreated    ApiKey[] @relation("ApiKeyCreator")
+  
+  @@index([email])
+  @@index([organizationId])
+  @@index([deletedAt])
+}
+
+enum OrganizationRole {
+  OWNER    // Full access, can delete org
+  ADMIN    // Can manage users and settings
+  MEMBER   // Standard access
+  VIEWER   // Read-only
+}
+
+enum SubscriptionStatus {
+  INCOMPLETE
+  INCOMPLETE_EXPIRED
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  CANCELED
+  UNPAID
+  PAUSED
+}
+
+// ============================================
+// AUTHENTICATION
+// ============================================
+
+model Session {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  // Session metadata
+  token        String   @unique
+  ipAddress    String?
+  userAgent    String?
+  expiresAt    DateTime
+  
+  createdAt    DateTime @default(now())
+  
+  @@index([userId])
+  @@index([token])
+  @@index([expiresAt])
+}
+
+model RefreshToken {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  token        String   @unique
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  
+  createdAt    DateTime @default(now())
+  
+  @@index([userId])
+  @@index([token])
+}
+
+model PasswordReset {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  token        String   @unique
+  expiresAt    DateTime
+  usedAt       DateTime?
+  
+  createdAt    DateTime @default(now())
+  
+  @@index([token])
+  @@index([expiresAt])
+}
+
+// ============================================
+// TEAM INVITATIONS
+// ============================================
+
+model Invitation {
+  id              String   @id @default(cuid())
+  organizationId  String
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  
+  email           String
+  role            OrganizationRole @default(MEMBER)
+  
+  token           String   @unique
+  invitedBy       String?  // User ID who sent invitation
+  
+  expiresAt       DateTime
+  acceptedAt      DateTime?
+  
+  createdAt       DateTime @default(now())
+  
+  @@unique([organizationId, email]) // One pending invite per email per org
+  @@index([token])
+  @@index([expiresAt])
+}
+
+// ============================================
+// BILLING & PLANS
+// ============================================
+
+model Plan {
+  id              String   @id @default(cuid())
+  
+  // Plan details
+  name            String   @unique // e.g., "Free", "Pro", "Enterprise"
+  description     String?
+  priceMonthly    Int      // in cents
+  priceYearly     Int      // in cents
+  
+  // Features & Quotas
+  maxUsers        Int
+  maxApiCalls     Int      // per month
+  maxStorage      BigInt   // in bytes
+  features        Json     // [{"name": "Feature A", "enabled": true}]
+  
+  // Stripe integration
+  stripePriceIdMonthly  String? @unique
+  stripePriceIdYearly   String? @unique
+  
+  // Settings
+  isPublic        Boolean  @default(true) // Show in pricing page
+  isEnterprise    Boolean  @default(false)
+  trialDays       Int      @default(14)
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  // Relations
+  organizations   Organization[]
+  
+  @@index([isPublic])
+}
+
+model Invoice {
+  id              String   @id @default(cuid())
+  organizationId  String
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  
+  // Stripe invoice data
+  stripeInvoiceId String   @unique
+  amount          Int      // in cents
+  currency        String   @default("usd")
+  status          InvoiceStatus
+  
+  invoiceUrl      String?
+  pdfUrl          String?
+  
+  periodStart     DateTime
+  periodEnd       DateTime
+  paidAt          DateTime?
+  
+  createdAt       DateTime @default(now())
+  
+  @@index([organizationId])
+  @@index([status])
+}
+
+enum InvoiceStatus {
+  DRAFT
+  OPEN
+  PAID
+  UNCOLLECTIBLE
+  VOID
+}
+
+// ============================================
+// USAGE TRACKING
+// ============================================
+
+model UsageMetric {
+  id              String   @id @default(cuid())
+  organizationId  String
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  
+  metricType      MetricType
+  value           Int      // e.g., 1 for API call, bytes for storage
+  metadata        Json?    // Additional context
+  
+  recordedAt      DateTime @default(now())
+  
+  @@index([organizationId, metricType])
+  @@index([recordedAt])
+  @@index([organizationId, metricType, recordedAt])
+}
+
+enum MetricType {
+  API_CALL
+  STORAGE_UPLOAD
+  STORAGE_DOWNLOAD
+  EMAIL_SENT
+  WEBHOOK_DELIVERED
+}
+
+// ============================================
+// API KEYS (Programmatic Access)
+// ============================================
+
+model ApiKey {
+  id              String   @id @default(cuid())
+  organizationId  String
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  
+  name            String   // e.g., "Production API Key"
+  keyPrefix       String   // First 8 chars of key (for display)
+  keyHash         String   // Full key hash for validation
+  
+  permissions     String[] // e.g., ["read:users", "write:projects"]
+  scopes          Json     // Additional constraints
+  
+  lastUsedAt      DateTime?
+  expiresAt       DateTime?
+  revokedAt       DateTime?
+  
+  createdBy       String
+  creator         User     @relation("ApiKeyCreator", fields: [createdBy], references: [id])
+  
+  createdAt       DateTime @default(now())
+  
+  @@index([organizationId])
+  @@index([keyHash])
+  @@index([revokedAt, expiresAt])
+}
+
+// ============================================
+// AUDIT LOGS (Compliance & Security)
+// ============================================
+
+model AuditLog {
+  id              String   @id @default(cuid())
+  organizationId  String
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  
+  userId          String?
+  user            User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  
+  action          AuditAction
+  entityType      String   // e.g., "user", "project", "billing"
+  entityId        String?
+  
+  // Request context
+  ipAddress       String?
+  userAgent       String?
+  metadata        Json?    // Changes made, before/after values
+  
+  createdAt       DateTime @default(now())
+  
+  @@index([organizationId])
+  @@index([userId])
+  @@index([action])
+  @@index([createdAt])
+  @@index([organizationId, createdAt])
+}
+
+enum AuditAction {
+  // Auth
+  USER_LOGIN
+  USER_LOGOUT
+  USER_REGISTERED
+  USER_INVITED
+  USER_JOINED
+  USER_REMOVED
+  ROLE_CHANGED
+  PASSWORD_CHANGED
+  
+  // Organization
+  ORG_CREATED
+  ORG_UPDATED
+  ORG_DELETED
+  
+  // Billing
+  SUBSCRIPTION_CREATED
+  SUBSCRIPTION_UPDATED
+  SUBSCRIPTION_CANCELLED
+  PAYMENT_SUCCEEDED
+  PAYMENT_FAILED
+  
+  // API
+  API_KEY_CREATED
+  API_KEY_REVOKED
+  
+  // Data
+  RESOURCE_CREATED
+  RESOURCE_UPDATED
+  RESOURCE_DELETED
+  
+  // Admin
+  SETTINGS_CHANGED
+}
+
+// ============================================
+// WEBHOOK EVENTS
+// ============================================
+
+model WebhookEvent {
+  id              String   @id @default(cuid())
+  organizationId  String
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  
+  eventType       String   // e.g., "user.created", "billing.paid"
+  payload         Json     // Full event payload
+  
+  processedAt     DateTime?
+  error           String?
+  retryCount      Int      @default(0)
+  
+  createdAt       DateTime @default(now())
+  
+  @@index([organizationId])
+  @@index([eventType])
+  @@index([processedAt])
+  @@index([createdAt])
+}
+
+// ============================================
+// BACKGROUND JOBS (BullMQ / pg-boss)
+// ============================================
+
+model JobQueue {
+  id              String   @id @default(cuid())
+  
+  name            String   // Job type: "send-email", "process-invoice"
+  queue           String   // Queue name for prioritization
+  
+  payload         Json     // Job data
+  
+  status          JobStatus @default(PENDING)
+  priority        Int      @default(0) // Higher = processed first
+  
+  attempts        Int      @default(0)
+  maxAttempts     Int      @default(3)
+  
+  error           String?
+  
+  scheduledFor    DateTime @default(now())
+  processedAt     DateTime?
+  completedAt     DateTime?
+  
+  createdAt       DateTime @default(now())
+  
+  @@index([status, scheduledFor])
+  @@index([queue, status])
+  @@index([priority, scheduledFor])
+}
+
+enum JobStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  RETRYING
+  CANCELLED
+}
+
+// ============================================
+// SYSTEM CONFIGURATION
+// ============================================
+
+model SystemConfig {
+  id              String   @id @default(cuid())
+  key             String   @unique
+  value           Json
+  description     String?
+  updatedAt       DateTime @updatedAt
+}
+
+// ============================================
+// RATE LIMITING
+// ============================================
+
+model RateLimit {
+  id              String   @id @default(cuid())
+  
+  key             String   // Composite: "api:${apiKey}" or "ip:${ipAddress}"
+  windowStart     DateTime
+  requestCount    Int      @default(0)
+  
+  @@unique([key, windowStart])
+  @@index([key])
+  @@index([windowStart])
 }
