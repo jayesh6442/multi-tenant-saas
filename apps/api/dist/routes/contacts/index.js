@@ -47,6 +47,7 @@ var __generator = (this && this.__generator) || function (thisArg, body) {
 };
 import { z } from "zod";
 import { prisma, ContactType } from "@repo/database";
+import { requireCrmWriteAccess } from "../../plugins/rbac";
 var createContactSchema = z.object({
     firstName: z.string().min(1),
     lastName: z.string().min(1),
@@ -151,7 +152,7 @@ export function contactRoutes(fastify) {
                 });
             }); });
             // Create contact
-            fastify.post("/", { onRequest: [fastify.authenticate] }, function (request, reply) { return __awaiter(_this, void 0, void 0, function () {
+            fastify.post("/", { onRequest: [fastify.authenticate, requireCrmWriteAccess] }, function (request, reply) { return __awaiter(_this, void 0, void 0, function () {
                 var _a, organizationId, userId, data, contact;
                 return __generator(this, function (_b) {
                     switch (_b.label) {
@@ -173,7 +174,7 @@ export function contactRoutes(fastify) {
                 });
             }); });
             // Update contact
-            fastify.patch("/:id", { onRequest: [fastify.authenticate] }, function (request, reply) { return __awaiter(_this, void 0, void 0, function () {
+            fastify.patch("/:id", { onRequest: [fastify.authenticate, requireCrmWriteAccess] }, function (request, reply) { return __awaiter(_this, void 0, void 0, function () {
                 var organizationId, id, data, contact, updated;
                 return __generator(this, function (_a) {
                     switch (_a.label) {
@@ -205,7 +206,7 @@ export function contactRoutes(fastify) {
                 });
             }); });
             // Delete contact (soft delete)
-            fastify.delete("/:id", { onRequest: [fastify.authenticate] }, function (request, reply) { return __awaiter(_this, void 0, void 0, function () {
+            fastify.delete("/:id", { onRequest: [fastify.authenticate, requireCrmWriteAccess] }, function (request, reply) { return __awaiter(_this, void 0, void 0, function () {
                 var organizationId, id, contact;
                 return __generator(this, function (_a) {
                     switch (_a.label) {

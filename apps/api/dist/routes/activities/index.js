@@ -47,6 +47,7 @@ var __generator = (this && this.__generator) || function (thisArg, body) {
 };
 import { z } from "zod";
 import { prisma, ActivityType } from "@repo/database";
+import { requireCrmWriteAccess } from "../../plugins/rbac";
 var createActivitySchema = z.object({
     type: z.nativeEnum(ActivityType),
     title: z.string().min(1),
@@ -181,7 +182,7 @@ export function activityRoutes(fastify) {
                 });
             }); });
             // Create activity
-            fastify.post("/", { onRequest: [fastify.authenticate] }, function (request, reply) { return __awaiter(_this, void 0, void 0, function () {
+            fastify.post("/", { onRequest: [fastify.authenticate, requireCrmWriteAccess] }, function (request, reply) { return __awaiter(_this, void 0, void 0, function () {
                 var _a, organizationId, userId, data, contact, deal, activity;
                 return __generator(this, function (_b) {
                     switch (_b.label) {
@@ -232,7 +233,7 @@ export function activityRoutes(fastify) {
                 });
             }); });
             // Update activity
-            fastify.patch("/:id", { onRequest: [fastify.authenticate] }, function (request, reply) { return __awaiter(_this, void 0, void 0, function () {
+            fastify.patch("/:id", { onRequest: [fastify.authenticate, requireCrmWriteAccess] }, function (request, reply) { return __awaiter(_this, void 0, void 0, function () {
                 var organizationId, id, data, activity, updated;
                 return __generator(this, function (_a) {
                     switch (_a.label) {
@@ -274,7 +275,7 @@ export function activityRoutes(fastify) {
                 });
             }); });
             // Complete activity
-            fastify.patch("/:id/complete", { onRequest: [fastify.authenticate] }, function (request, reply) { return __awaiter(_this, void 0, void 0, function () {
+            fastify.patch("/:id/complete", { onRequest: [fastify.authenticate, requireCrmWriteAccess] }, function (request, reply) { return __awaiter(_this, void 0, void 0, function () {
                 var organizationId, id, outcome, activity, updated;
                 return __generator(this, function (_a) {
                     switch (_a.label) {
@@ -312,7 +313,7 @@ export function activityRoutes(fastify) {
                 });
             }); });
             // Delete activity
-            fastify.delete("/:id", { onRequest: [fastify.authenticate] }, function (request, reply) { return __awaiter(_this, void 0, void 0, function () {
+            fastify.delete("/:id", { onRequest: [fastify.authenticate, requireCrmWriteAccess] }, function (request, reply) { return __awaiter(_this, void 0, void 0, function () {
                 var organizationId, id, activity;
                 return __generator(this, function (_a) {
                     switch (_a.label) {

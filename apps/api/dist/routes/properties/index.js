@@ -47,6 +47,7 @@ var __generator = (this && this.__generator) || function (thisArg, body) {
 };
 import { z } from "zod";
 import { prisma, PropertyType, PropertyStatus } from "@repo/database";
+import { requireCrmWriteAccess } from "../../plugins/rbac";
 var createPropertySchema = z.object({
     address: z.string().min(1),
     city: z.string().min(1),
@@ -152,7 +153,7 @@ export function propertyRoutes(fastify) {
                 });
             }); });
             // Create property
-            fastify.post("/", { onRequest: [fastify.authenticate] }, function (request, reply) { return __awaiter(_this, void 0, void 0, function () {
+            fastify.post("/", { onRequest: [fastify.authenticate, requireCrmWriteAccess] }, function (request, reply) { return __awaiter(_this, void 0, void 0, function () {
                 var _a, organizationId, userId, data, property;
                 return __generator(this, function (_b) {
                     switch (_b.label) {
@@ -174,7 +175,7 @@ export function propertyRoutes(fastify) {
                 });
             }); });
             // Update property
-            fastify.patch("/:id", { onRequest: [fastify.authenticate] }, function (request, reply) { return __awaiter(_this, void 0, void 0, function () {
+            fastify.patch("/:id", { onRequest: [fastify.authenticate, requireCrmWriteAccess] }, function (request, reply) { return __awaiter(_this, void 0, void 0, function () {
                 var organizationId, id, data, property, updated;
                 return __generator(this, function (_a) {
                     switch (_a.label) {
@@ -206,7 +207,7 @@ export function propertyRoutes(fastify) {
                 });
             }); });
             // Delete property (soft delete)
-            fastify.delete("/:id", { onRequest: [fastify.authenticate] }, function (request, reply) { return __awaiter(_this, void 0, void 0, function () {
+            fastify.delete("/:id", { onRequest: [fastify.authenticate, requireCrmWriteAccess] }, function (request, reply) { return __awaiter(_this, void 0, void 0, function () {
                 var organizationId, id, property;
                 return __generator(this, function (_a) {
                     switch (_a.label) {

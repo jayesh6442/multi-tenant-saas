@@ -47,6 +47,7 @@ var __generator = (this && this.__generator) || function (thisArg, body) {
 };
 import { z } from "zod";
 import { prisma, DealStage, DealType, DealStatus } from "@repo/database";
+import { requireCrmWriteAccess } from "../../plugins/rbac";
 var createDealSchema = z.object({
     title: z.string().min(1),
     description: z.string().optional(),
@@ -246,7 +247,7 @@ export function dealRoutes(fastify) {
                 });
             }); });
             // Create deal
-            fastify.post("/", { onRequest: [fastify.authenticate] }, function (request, reply) { return __awaiter(_this, void 0, void 0, function () {
+            fastify.post("/", { onRequest: [fastify.authenticate, requireCrmWriteAccess] }, function (request, reply) { return __awaiter(_this, void 0, void 0, function () {
                 var _a, organizationId, userId, data, contact, property, deal;
                 return __generator(this, function (_b) {
                     switch (_b.label) {
@@ -302,7 +303,7 @@ export function dealRoutes(fastify) {
                 });
             }); });
             // Update deal (includes stage change)
-            fastify.patch("/:id", { onRequest: [fastify.authenticate] }, function (request, reply) { return __awaiter(_this, void 0, void 0, function () {
+            fastify.patch("/:id", { onRequest: [fastify.authenticate, requireCrmWriteAccess] }, function (request, reply) { return __awaiter(_this, void 0, void 0, function () {
                 var organizationId, id, data, existingDeal, updateData, updated;
                 return __generator(this, function (_a) {
                     switch (_a.label) {
@@ -358,7 +359,7 @@ export function dealRoutes(fastify) {
                 });
             }); });
             // Move deal to different stage (for kanban drag-drop)
-            fastify.patch("/:id/stage", { onRequest: [fastify.authenticate] }, function (request, reply) { return __awaiter(_this, void 0, void 0, function () {
+            fastify.patch("/:id/stage", { onRequest: [fastify.authenticate, requireCrmWriteAccess] }, function (request, reply) { return __awaiter(_this, void 0, void 0, function () {
                 var organizationId, id, stage, existingDeal, updateData, deal;
                 return __generator(this, function (_a) {
                     switch (_a.label) {
@@ -405,7 +406,7 @@ export function dealRoutes(fastify) {
                 });
             }); });
             // Delete deal (soft delete)
-            fastify.delete("/:id", { onRequest: [fastify.authenticate] }, function (request, reply) { return __awaiter(_this, void 0, void 0, function () {
+            fastify.delete("/:id", { onRequest: [fastify.authenticate, requireCrmWriteAccess] }, function (request, reply) { return __awaiter(_this, void 0, void 0, function () {
                 var organizationId, id, deal;
                 return __generator(this, function (_a) {
                     switch (_a.label) {

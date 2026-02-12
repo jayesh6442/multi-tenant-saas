@@ -125,6 +125,11 @@ export function memberRoutes(fastify) {
                                         .send({ error: "Only owners and admins can update roles" })];
                             }
                             if (!(userRole === "ADMIN")) return [3 /*break*/, 2];
+                            if (role === "OWNER") {
+                                return [2 /*return*/, reply
+                                        .status(403)
+                                        .send({ error: "Only owners can assign owner role" })];
+                            }
                             return [4 /*yield*/, prisma.user.findFirst({
                                     where: { id: id, organizationId: organizationId },
                                 })];

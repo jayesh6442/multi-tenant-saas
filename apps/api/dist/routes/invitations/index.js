@@ -37,13 +37,14 @@ var __generator = (this && this.__generator) || function (thisArg, body) {
 import { z } from "zod";
 import { prisma } from "@repo/database";
 import crypto from "crypto";
+import bcrypt from "bcrypt";
 var inviteSchema = z.object({
     email: z.string().email(),
     role: z.enum(["ADMIN", "MEMBER", "VIEWER"]).default("MEMBER"),
 });
 var acceptInviteSchema = z.object({
     token: z.string(),
-    password: z.string().min(8),
+    password: z.string().min(1),
     firstName: z.string().optional(),
     lastName: z.string().optional(),
 });
@@ -53,9 +54,9 @@ export function invitationRoutes(fastify) {
         return __generator(this, function (_a) {
             // Send invitation (Owner/Admin only)
             fastify.post("/", { onRequest: [fastify.authenticate] }, function (request, reply) { return __awaiter(_this, void 0, void 0, function () {
-                var _a, email, role, _b, organizationId, userId, userRole, existingUser, existingInvite, token, invitation;
-                return __generator(this, function (_c) {
-                    switch (_c.label) {
+                var _a, email, role, _b, organizationId, userId, userRole, existingUser, now, expiresAt, existingInvite, token, invitation, _c;
+                return __generator(this, function (_d) {
+                    switch (_d.label) {
                         case 0:
                             _a = inviteSchema.parse(request.body), email = _a.email, role = _a.role;
                             _b = request.user, organizationId = _b.organizationId, userId = _b.userId, userRole = _b.role;
@@ -67,41 +68,72 @@ export function invitationRoutes(fastify) {
                             }
                             return [4 /*yield*/, prisma.user.findUnique({
                                     where: { email: email },
+                                    select: {
+                                        id: true,
+                                        organizationId: true,
+                                        deletedAt: true,
+                                    },
                                 })];
                         case 1:
-                            existingUser = _c.sent();
-                            if (existingUser && existingUser.organizationId === organizationId) {
+                            existingUser = _d.sent();
+                            if (existingUser &&
+                                existingUser.organizationId === organizationId &&
+                                !existingUser.deletedAt) {
                                 return [2 /*return*/, reply
                                         .status(400)
                                         .send({ error: "User is already a member of this organization" })];
                             }
-                            return [4 /*yield*/, prisma.invitation.findFirst({
-                                    where: {
-                                        email: email,
-                                        organizationId: organizationId,
-                                        acceptedAt: null,
-                                    },
+                            if (existingUser &&
+                                existingUser.organizationId !== organizationId &&
+                                !existingUser.deletedAt) {
+                                return [2 /*return*/, reply.status(400).send({
+                                        error: "User already belongs to another organization. Ask them to leave it first or invite a different email.",
+                                    })];
+                            }
+                            now = new Date();
+                            expiresAt = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+                            return [4 /*yield*/, prisma.invitation.findUnique({
+                                    where: { organizationId_email: { organizationId: organizationId, email: email } },
                                 })];
                         case 2:
-                            existingInvite = _c.sent();
-                            if (existingInvite) {
+                            existingInvite = _d.sent();
+                            if (existingInvite &&
+                                !existingInvite.acceptedAt &&
+                                existingInvite.expiresAt > now) {
                                 return [2 /*return*/, reply
                                         .status(400)
                                         .send({ error: "Pending invitation already exists for this email" })];
                             }
                             token = crypto.randomBytes(32).toString("hex");
-                            return [4 /*yield*/, prisma.invitation.create({
+                            if (!existingInvite) return [3 /*break*/, 4];
+                            return [4 /*yield*/, prisma.invitation.update({
+                                    where: { id: existingInvite.id },
                                     data: {
-                                        email: email,
                                         role: role,
                                         token: token,
-                                        organizationId: organizationId,
                                         invitedBy: userId,
-                                        expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7 days
+                                        expiresAt: expiresAt,
+                                        acceptedAt: null,
                                     },
                                 })];
                         case 3:
-                            invitation = _c.sent();
+                            _c = _d.sent();
+                            return [3 /*break*/, 6];
+                        case 4: return [4 /*yield*/, prisma.invitation.create({
+                                data: {
+                                    email: email,
+                                    role: role,
+                                    token: token,
+                                    organizationId: organizationId,
+                                    invitedBy: userId,
+                                    expiresAt: expiresAt,
+                                },
+                            })];
+                        case 5:
+                            _c = _d.sent();
+                            _d.label = 6;
+                        case 6:
+                            invitation = _c;
                             // TODO: Send email with invitation link
                             // For now, return the token in response (for development)
                             console.log("\uD83D\uDCE7 Invitation sent to ".concat(email));
@@ -180,7 +212,7 @@ export function invitationRoutes(fastify) {
             }); });
             // Validate invitation token
             fastify.get("/validate", function (request, reply) { return __awaiter(_this, void 0, void 0, function () {
-                var token, invitation;
+                var token, invitation, existingUser;
                 return __generator(this, function (_a) {
                     switch (_a.label) {
                         case 0:
@@ -198,6 +230,16 @@ export function invitationRoutes(fastify) {
                                         .status(400)
                                         .send({ error: "Invalid or expired invitation" })];
                             }
+                            return [4 /*yield*/, prisma.user.findUnique({
+                                    where: { email: invitation.email },
+                                    select: {
+                                        id: true,
+                                        deletedAt: true,
+                                        passwordHash: true,
+                                    },
+                                })];
+                        case 2:
+                            existingUser = _a.sent();
                             return [2 /*return*/, reply.send({
                                     valid: true,
                                     email: invitation.email,
@@ -205,13 +247,16 @@ export function invitationRoutes(fastify) {
                                         name: invitation.organization.name,
                                     },
                                     role: invitation.role,
+                                    hasExistingAccount: Boolean(existingUser),
+                                    accountActive: Boolean(existingUser && !existingUser.deletedAt),
+                                    canDirectLogin: Boolean(existingUser === null || existingUser === void 0 ? void 0 : existingUser.passwordHash),
                                 })];
                     }
                 });
             }); });
             // Accept invitation
             fastify.post("/accept", function (request, reply) { return __awaiter(_this, void 0, void 0, function () {
-                var _a, token, password, firstName, lastName, invitation, existingUser, bcrypt, passwordHash, result, accessToken, refreshToken;
+                var _a, token, password, firstName, lastName, invitation, existingUser, now, result, validPassword, passwordHash_1, accessToken, refreshToken;
                 var _this = this;
                 return __generator(this, function (_b) {
                     switch (_b.label) {
@@ -230,20 +275,98 @@ export function invitationRoutes(fastify) {
                             }
                             return [4 /*yield*/, prisma.user.findUnique({
                                     where: { email: invitation.email },
+                                    select: {
+                                        id: true,
+                                        email: true,
+                                        firstName: true,
+                                        lastName: true,
+                                        role: true,
+                                        passwordHash: true,
+                                        organizationId: true,
+                                        deletedAt: true,
+                                    },
                                 })];
                         case 2:
                             existingUser = _b.sent();
-                            if (existingUser) {
-                                return [2 /*return*/, reply.status(400).send({
-                                        error: "User already exists. Please login and accept the invitation from your dashboard.",
+                            now = new Date();
+                            result = null;
+                            if (!existingUser) return [3 /*break*/, 7];
+                            if (!!existingUser.passwordHash) return [3 /*break*/, 3];
+                            if (password.length < 8) {
+                                return [2 /*return*/, reply
+                                        .status(400)
+                                        .send({ error: "Password must be at least 8 characters" })];
+                            }
+                            return [3 /*break*/, 5];
+                        case 3: return [4 /*yield*/, bcrypt.compare(password, existingUser.passwordHash)];
+                        case 4:
+                            validPassword = _b.sent();
+                            if (!validPassword) {
+                                return [2 /*return*/, reply.status(401).send({ error: "Invalid credentials" })];
+                            }
+                            _b.label = 5;
+                        case 5:
+                            // A user can only belong to one active organization at a time.
+                            if (existingUser.organizationId !== invitation.organizationId &&
+                                !existingUser.deletedAt) {
+                                return [2 /*return*/, reply.status(409).send({
+                                        error: "This account already belongs to another organization. Leave that organization first, then accept this invitation.",
                                     })];
                             }
-                            return [4 /*yield*/, import("bcrypt")];
-                        case 3:
-                            bcrypt = _b.sent();
+                            return [4 /*yield*/, prisma.$transaction(function (tx) { return __awaiter(_this, void 0, void 0, function () {
+                                    var user, _a, _b, _c;
+                                    var _d, _e;
+                                    var _f, _g;
+                                    return __generator(this, function (_h) {
+                                        switch (_h.label) {
+                                            case 0:
+                                                _b = (_a = tx.user).update;
+                                                _d = {
+                                                    where: { id: existingUser.id }
+                                                };
+                                                _e = {
+                                                    firstName: (_f = existingUser.firstName) !== null && _f !== void 0 ? _f : firstName,
+                                                    lastName: (_g = existingUser.lastName) !== null && _g !== void 0 ? _g : lastName
+                                                };
+                                                if (!existingUser.passwordHash) return [3 /*break*/, 1];
+                                                _c = undefined;
+                                                return [3 /*break*/, 3];
+                                            case 1: return [4 /*yield*/, bcrypt.hash(password, 12)];
+                                            case 2:
+                                                _c = _h.sent();
+                                                _h.label = 3;
+                                            case 3: return [4 /*yield*/, _b.apply(_a, [(_d.data = (_e.passwordHash = _c,
+                                                        _e.organizationId = invitation.organizationId,
+                                                        _e.role = invitation.role,
+                                                        _e.emailVerified = true,
+                                                        _e.deletedAt = null,
+                                                        _e.lastLoginAt = now,
+                                                        _e),
+                                                        _d)])];
+                                            case 4:
+                                                user = _h.sent();
+                                                return [4 /*yield*/, tx.invitation.update({
+                                                        where: { id: invitation.id },
+                                                        data: { acceptedAt: now },
+                                                    })];
+                                            case 5:
+                                                _h.sent();
+                                                return [2 /*return*/, user];
+                                        }
+                                    });
+                                }); })];
+                        case 6:
+                            result = _b.sent();
+                            return [3 /*break*/, 10];
+                        case 7:
+                            if (password.length < 8) {
+                                return [2 /*return*/, reply
+                                        .status(400)
+                                        .send({ error: "Password must be at least 8 characters" })];
+                            }
                             return [4 /*yield*/, bcrypt.hash(password, 12)];
-                        case 4:
-                            passwordHash = _b.sent();
+                        case 8:
+                            passwordHash_1 = _b.sent();
                             return [4 /*yield*/, prisma.$transaction(function (tx) { return __awaiter(_this, void 0, void 0, function () {
                                     var user;
                                     return __generator(this, function (_a) {
@@ -251,19 +374,20 @@ export function invitationRoutes(fastify) {
                                             case 0: return [4 /*yield*/, tx.user.create({
                                                     data: {
                                                         email: invitation.email,
-                                                        passwordHash: passwordHash,
+                                                        passwordHash: passwordHash_1,
                                                         firstName: firstName,
                                                         lastName: lastName,
                                                         organizationId: invitation.organizationId,
                                                         role: invitation.role,
                                                         emailVerified: true, // Auto-verify since they came through invitation
+                                                        lastLoginAt: now,
                                                     },
                                                 })];
                                             case 1:
                                                 user = _a.sent();
                                                 return [4 /*yield*/, tx.invitation.update({
                                                         where: { id: invitation.id },
-                                                        data: { acceptedAt: new Date() },
+                                                        data: { acceptedAt: now },
                                                     })];
                                             case 2:
                                                 _a.sent();
@@ -271,12 +395,18 @@ export function invitationRoutes(fastify) {
                                         }
                                     });
                                 }); })];
-                        case 5:
+                        case 9:
                             result = _b.sent();
+                            _b.label = 10;
+                        case 10:
+                            // Generate tokens
+                            if (!result) {
+                                return [2 /*return*/, reply.status(500).send({ error: "Failed to accept invitation" })];
+                            }
                             accessToken = fastify.jwt.sign({
                                 userId: result.id,
-                                organizationId: invitation.organizationId,
-                                role: invitation.role,
+                                organizationId: result.organizationId,
+                                role: result.role,
                             });
                             refreshToken = fastify.jwt.sign({ userId: result.id, type: "refresh" }, { expiresIn: "7d" });
                             return [4 /*yield*/, prisma.refreshToken.create({
@@ -286,7 +416,7 @@ export function invitationRoutes(fastify) {
                                         expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
                                     },
                                 })];
-                        case 6:
+                        case 11:
                             _b.sent();
                             return [2 /*return*/, reply.status(201).send({
                                     message: "Invitation accepted successfully",

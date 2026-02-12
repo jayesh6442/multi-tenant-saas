@@ -1,0 +1,1 @@
+{"version":3,"file":"rbac.d.ts","sourceRoot":"","sources":["../../src/plugins/rbac.ts"],"names":[],"mappings":"AAAA,OAAO,EAAE,YAAY,EAAE,cAAc,EAAE,MAAM,SAAS,CAAC;AACvD,OAAO,EAAE,gBAAgB,EAAE,MAAM,gBAAgB,CAAC;AAQlD,eAAO,MAAM,YAAY,oBACL,gBAAgB,EAAE,eACpB,cAAc,SAAS,YAAY,uBAQlD,CAAC;AAEJ,eAAO,MAAM,qBAAqB,YAVhB,cAAc,SAAS,YAAY,uBAUwB,CAAC"}
