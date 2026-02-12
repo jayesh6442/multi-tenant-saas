@@ -75,8 +75,14 @@ export default function TeamPage() {
       const response = await invitationsApi.create(token, inviteForm);
       setInviteForm({ email: "", role: "MEMBER" });
       setIsInviteOpen(false);
-      if (response?.token && typeof window !== "undefined") {
-        const inviteLink = `${window.location.origin}/invite/accept?token=${response.token}`;
+      const devInvitationLink =
+        response?.invitationLink ||
+        (response?.token && typeof window !== "undefined"
+          ? `${window.location.origin}/invite/accept?token=${response.token}`
+          : "");
+
+      if (devInvitationLink) {
+        const inviteLink = devInvitationLink;
         setLatestInviteLink(inviteLink);
       } else {
         setLatestInviteLink("");

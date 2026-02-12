@@ -21,14 +21,42 @@ import { organizationContext } from "./plugins/organizationContext";
 const PORT = parseInt(process.env.PORT || "3001");
 const HOST = process.env.HOST || "0.0.0.0";
 
+function getAllowedOrigins() {
+  const configured = process.env.CORS_ORIGINS || process.env.FRONTEND_URL || "";
+  return configured
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+}
+
 async function main() {
   const app = Fastify({
     logger: process.env.NODE_ENV !== "production",
   });
 
+  const allowedOrigins = getAllowedOrigins();
+
   // Register plugins
   await app.register(cors, {
-    origin: process.env.FRONTEND_URL || "http://localhost:3000",
+    origin: (origin, callback) => {
+      // Allow non-browser/server-to-server requests without Origin header.
+      if (!origin) {
+        callback(null, true);
+        return;
+      }
+
+      if (allowedOrigins.length === 0) {
+        callback(new Error("CORS is not configured. Set CORS_ORIGINS."), false);
+        return;
+      }
+
+      if (allowedOrigins.includes(origin)) {
+        callback(null, true);
+        return;
+      }
+
+      callback(new Error(`CORS blocked for origin: ${origin}`), false);
+    },
     credentials: true,
   });
 

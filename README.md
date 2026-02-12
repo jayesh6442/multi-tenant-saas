@@ -141,3 +141,46 @@ All roles can navigate to all sidebar pages, but actions differ:
   - read access roles
   - write access roles
   and use shared RBAC helpers.
+
+## 10. Invite Email Setup
+
+Invitations now send real emails through SMTP from the API.
+
+Required env vars:
+
+- `SMTP_HOST` (example: `smtp.gmail.com`)
+- `SMTP_PORT` (example: `465`)
+- `SMTP_SECURE` (`true` for Gmail SSL)
+- `SMTP_USER` (your SMTP username/email)
+- `SMTP_PASS` (for Gmail, use an App Password)
+- `EMAIL_FROM` (example: `Acme CRM <noreply@yourdomain.com>`)
+- `APP_URL` (used to build invite links, example: `http://localhost:3000`)
+- `CORS_ORIGINS` (comma-separated frontend origins, example: `https://app.example.com,https://www.example.com`)
+
+Flow:
+
+1. Owner/Admin sends invite from Team page.
+2. API creates invitation token.
+3. API sends email with `/invite/accept?token=...` link.
+4. If email sending fails, the invitation is rolled back.
+
+## 11. Production Containers
+
+Production assets are available at repo root:
+
+- `Dockerfile.api`
+- `Dockerfile.web`
+- `docker-compose.prod.yml`
+
+Quick start:
+
+1. Copy envs: `cp .env.example .env`
+2. Build: `docker compose -f docker-compose.prod.yml build`
+3. Start DB: `docker compose -f docker-compose.prod.yml up -d db`
+4. Run migrations: `docker compose -f docker-compose.prod.yml run --rm migrate`
+5. Seed plans/config: `docker compose -f docker-compose.prod.yml run --rm seed`
+6. Start app: `docker compose -f docker-compose.prod.yml up -d api web`
+
+AWS deployment runbook:
+
+- `docs/deploy/aws-docker.md`

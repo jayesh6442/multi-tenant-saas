@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma, OrganizationRole } from "@repo/database";
 import crypto from "crypto";
 import bcrypt from "bcrypt";
+import { sendInvitationEmail } from "../../services/email";
 
 const inviteSchema = z.object({
   email: z.string().email(),
@@ -34,6 +35,11 @@ export async function invitationRoutes(fastify: FastifyInstance) {
         userId,
         role: userRole,
       } = request.user as JWTPayload;
+      const appUrl = (
+        process.env.APP_URL ||
+        process.env.FRONTEND_URL ||
+        "http://localhost:3000"
+      ).replace(/\/$/, "");
 
       // Only OWNER and ADMIN can invite
       if (userRole !== "OWNER" && userRole !== "ADMIN") {
@@ -75,6 +81,14 @@ export async function invitationRoutes(fastify: FastifyInstance) {
 
       const now = new Date();
       const expiresAt = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+      const organization = await prisma.organization.findUnique({
+        where: { id: organizationId },
+        select: { name: true },
+      });
+
+      if (!organization) {
+        return reply.status(404).send({ error: "Organization not found" });
+      }
 
       // Reuse existing invitation row if present (schema has unique [organizationId, email])
       const existingInvite = await prisma.invitation.findUnique({
@@ -93,6 +107,7 @@ export async function invitationRoutes(fastify: FastifyInstance) {
 
       // Generate invitation token
       const token = crypto.randomBytes(32).toString("hex");
+      const invitationLink = `${appUrl}/invite/accept?token=${token}`;
 
       const invitation = existingInvite
         ? await prisma.invitation.update({
@@ -116,12 +131,30 @@ export async function invitationRoutes(fastify: FastifyInstance) {
             },
           });
 
-      // TODO: Send email with invitation link
-      // For now, return the token in response (for development)
-      console.log(`📧 Invitation sent to ${email}`);
-      console.log(
-        `🔗 Invitation link: ${process.env.APP_URL}/invite/accept?token=${token}`,
-      );
+      try {
+        await sendInvitationEmail({
+          toEmail: email,
+          organizationName: organization.name,
+          role: invitation.role,
+          inviteLink: invitationLink,
+          expiresAt: invitation.expiresAt,
+        });
+      } catch (error) {
+        await prisma.invitation.delete({ where: { id: invitation.id } }).catch((cleanupError) => {
+          request.log.error(
+            { err: cleanupError, invitationId: invitation.id },
+            "Failed to cleanup invitation after email error",
+          );
+        });
+        request.log.error(
+          { err: error, email, organizationId },
+          "Failed to send invitation email",
+        );
+        return reply.status(500).send({
+          error:
+            "Invitation email could not be sent. Check email settings and try again.",
+        });
+      }
 
       return reply.status(201).send({
         invitation: {
@@ -132,6 +165,8 @@ export async function invitationRoutes(fastify: FastifyInstance) {
         },
         // Remove this in production - only for testing
         token: process.env.NODE_ENV === "development" ? token : undefined,
+        invitationLink:
+          process.env.NODE_ENV === "development" ? invitationLink : undefined,
       });
     },
   );

@@ -2,9 +2,13 @@
   "name": "@repo/database",
   "version": "1.0.0",
   "exports": {
-    ".": "./src/client.ts"
+    ".": {
+      "types": "./src/client.ts",
+      "default": "./dist/client.js"
+    }
   },
   "scripts": {
+    "build": "tsup src/* --format cjs --out-dir dist --clean",
     "db:migrate:deploy": "prisma migrate deploy",
     "db:migrate:dev": "prisma migrate dev",
     "db:push": "prisma db push",
@@ -13,8 +17,8 @@
     "format": "prisma format",
     "generate": "prisma generate",
     "lint": "eslint . --max-warnings 0",
-    "prebuild": "npm run generate",
-    "predev": "npm run generate",
+    "prebuild": "bun run generate",
+    "predev": "bun run generate",
     "studio": "prisma studio"
   },
   "dependencies": {
