@@ -100,6 +100,12 @@ export async function memberRoutes(fastify: FastifyInstance) {
 
       // ADMIN cannot modify OWNER
       if (userRole === "ADMIN") {
+        if (role === "OWNER") {
+          return reply
+            .status(403)
+            .send({ error: "Only owners can assign owner role" });
+        }
+
         const targetUser = await prisma.user.findFirst({
           where: { id, organizationId },
         });

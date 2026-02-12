@@ -1,6 +1,7 @@
 import { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { prisma, ActivityType } from "@repo/database";
+import { requireCrmWriteAccess } from "../../plugins/rbac";
 
 const createActivitySchema = z.object({
   type: z.nativeEnum(ActivityType),
@@ -148,7 +149,7 @@ export async function activityRoutes(fastify: FastifyInstance) {
   // Create activity
   fastify.post(
     "/",
-    { onRequest: [fastify.authenticate] },
+    { onRequest: [fastify.authenticate, requireCrmWriteAccess] },
     async (request, reply) => {
       const { organizationId, userId } = request.user as JWTPayload;
       const data = createActivitySchema.parse(request.body);
@@ -203,7 +204,7 @@ export async function activityRoutes(fastify: FastifyInstance) {
   // Update activity
   fastify.patch(
     "/:id",
-    { onRequest: [fastify.authenticate] },
+    { onRequest: [fastify.authenticate, requireCrmWriteAccess] },
     async (request, reply) => {
       const { organizationId } = request.user as JWTPayload;
       const { id } = request.params as { id: string };
@@ -249,7 +250,7 @@ export async function activityRoutes(fastify: FastifyInstance) {
   // Complete activity
   fastify.patch(
     "/:id/complete",
-    { onRequest: [fastify.authenticate] },
+    { onRequest: [fastify.authenticate, requireCrmWriteAccess] },
     async (request, reply) => {
       const { organizationId } = request.user as JWTPayload;
       const { id } = request.params as { id: string };
@@ -286,7 +287,7 @@ export async function activityRoutes(fastify: FastifyInstance) {
   // Delete activity
   fastify.delete(
     "/:id",
-    { onRequest: [fastify.authenticate] },
+    { onRequest: [fastify.authenticate, requireCrmWriteAccess] },
     async (request, reply) => {
       const { organizationId } = request.user as JWTPayload;
       const { id } = request.params as { id: string };

@@ -9,13 +9,14 @@ import {
 } from "react";
 import { useRouter } from "next/navigation";
 import { authApi } from "../lib/api";
+import { UserRole } from "../lib/permissions";
 
 interface User {
   id: string;
   email: string;
   firstName: string | null;
   lastName: string | null;
-  role: string;
+  role: UserRole;
   organization: {
     id: string;
     name: string;
@@ -50,24 +51,47 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const storedToken = localStorage.getItem("token");
-    if (storedToken) {
+    const storedRefreshToken = localStorage.getItem("refreshToken");
+
+    const initializeAuth = async () => {
+      if (!storedToken) {
+        setIsLoading(false);
+        return;
+      }
+
       setToken(storedToken);
-      authApi
-        .me(storedToken)
-        .then((data) => setUser(data.user))
-        .catch(() => {
+      try {
+        const data = await authApi.me(storedToken);
+        setUser(data.user);
+      } catch {
+        if (storedRefreshToken) {
+          try {
+            const refreshed = await authApi.refresh(storedRefreshToken);
+            localStorage.setItem("token", refreshed.accessToken);
+            setToken(refreshed.accessToken);
+            const me = await authApi.me(refreshed.accessToken);
+            setUser(me.user);
+          } catch {
+            localStorage.removeItem("token");
+            localStorage.removeItem("refreshToken");
+            setToken(null);
+          }
+        } else {
           localStorage.removeItem("token");
           setToken(null);
-        })
-        .finally(() => setIsLoading(false));
-    } else {
-      setIsLoading(false);
-    }
+        }
+      } finally {
+        setIsLoading(false);
+      }
+    };
+
+    initializeAuth();
   }, []);
 
   const login = async (email: string, password: string) => {
     const data = await authApi.login(email, password);
     localStorage.setItem("token", data.accessToken);
+    localStorage.setItem("refreshToken", data.refreshToken);
     setToken(data.accessToken);
     setUser(data.user);
     router.push("/dashboard");
@@ -76,13 +100,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const register = async (data: RegisterData) => {
     const response = await authApi.register(data);
     localStorage.setItem("token", response.accessToken);
+    localStorage.setItem("refreshToken", response.refreshToken);
     setToken(response.accessToken);
     setUser(response.user);
     router.push("/dashboard");
   };
 
   const logout = () => {
+    const refreshToken = localStorage.getItem("refreshToken");
+    authApi.logout(refreshToken || undefined).catch(() => undefined);
     localStorage.removeItem("token");
+    localStorage.removeItem("refreshToken");
     setToken(null);
     setUser(null);
     router.push("/login");

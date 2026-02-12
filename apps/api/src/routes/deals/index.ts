@@ -1,6 +1,7 @@
 import { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { prisma, DealStage, DealType, DealStatus } from "@repo/database";
+import { requireCrmWriteAccess } from "../../plugins/rbac";
 
 const createDealSchema = z.object({
   title: z.string().min(1),
@@ -219,7 +220,7 @@ export async function dealRoutes(fastify: FastifyInstance) {
   // Create deal
   fastify.post(
     "/",
-    { onRequest: [fastify.authenticate] },
+    { onRequest: [fastify.authenticate, requireCrmWriteAccess] },
     async (request, reply) => {
       const { organizationId, userId } = request.user as JWTPayload;
       const data = createDealSchema.parse(request.body);
@@ -278,7 +279,7 @@ export async function dealRoutes(fastify: FastifyInstance) {
   // Update deal (includes stage change)
   fastify.patch(
     "/:id",
-    { onRequest: [fastify.authenticate] },
+    { onRequest: [fastify.authenticate, requireCrmWriteAccess] },
     async (request, reply) => {
       const { organizationId } = request.user as JWTPayload;
       const { id } = request.params as { id: string };
@@ -336,7 +337,7 @@ export async function dealRoutes(fastify: FastifyInstance) {
   // Move deal to different stage (for kanban drag-drop)
   fastify.patch(
     "/:id/stage",
-    { onRequest: [fastify.authenticate] },
+    { onRequest: [fastify.authenticate, requireCrmWriteAccess] },
     async (request, reply) => {
       const { organizationId } = request.user as JWTPayload;
       const { id } = request.params as { id: string };
@@ -382,7 +383,7 @@ export async function dealRoutes(fastify: FastifyInstance) {
   // Delete deal (soft delete)
   fastify.delete(
     "/:id",
-    { onRequest: [fastify.authenticate] },
+    { onRequest: [fastify.authenticate, requireCrmWriteAccess] },
     async (request, reply) => {
       const { organizationId } = request.user as JWTPayload;
       const { id } = request.params as { id: string };

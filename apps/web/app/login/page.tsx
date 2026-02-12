@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   Card,
   CardContent,
@@ -16,11 +17,18 @@ import { Button } from "../../components/ui/button";
 import { useAuth } from "../../contexts/auth-context";
 
 export default function LoginPage() {
+  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
-  const { login } = useAuth();
+  const { login, token, isLoading: isAuthLoading } = useAuth();
+
+  useEffect(() => {
+    if (!isAuthLoading && token) {
+      router.replace("/dashboard");
+    }
+  }, [isAuthLoading, token, router]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -37,8 +45,16 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background p-4">
-      <Card className="w-full max-w-md">
+    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-background p-4">
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top,_hsl(var(--primary)/0.12),_transparent_55%)]" />
+      <div className="relative w-full max-w-md">
+        <div className="mb-6 text-center">
+          <p className="text-sm font-medium uppercase tracking-wide text-muted-foreground">
+            Real Estate CRM
+          </p>
+          <h1 className="mt-2 text-3xl font-bold tracking-tight">Welcome back</h1>
+        </div>
+        <Card className="border shadow-xl">
         <CardHeader className="space-y-1">
           <CardTitle className="text-2xl font-bold">Login</CardTitle>
           <CardDescription>
@@ -78,6 +94,10 @@ export default function LoginPage() {
             <Button type="submit" className="w-full" disabled={isLoading}>
               {isLoading ? "Logging in..." : "Login"}
             </Button>
+            <p className="text-center text-xs text-muted-foreground">
+              Invited to an existing organization? Use your invite link to join
+              the right workspace.
+            </p>
             <p className="text-sm text-muted-foreground text-center">
               Don&apos;t have an account?{" "}
               <Link href="/signup" className="text-primary hover:underline">
@@ -86,7 +106,8 @@ export default function LoginPage() {
             </p>
           </CardFooter>
         </form>
-      </Card>
+        </Card>
+      </div>
     </div>
   );
 }

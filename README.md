@@ -1,199 +1,143 @@
-# Turborepo + Prisma ORM starter
+# Real Estate CRM: Role-Based App Flow
+
+This document explains the end-to-end app behavior by role:
+
+- `OWNER`
+- `ADMIN`
+- `MEMBER`
+- `VIEWER`
+
+It covers authentication, navigation, and what each role can read/write.
+
+## 1. High-Level Flow
+
+1. User visits `/` and is redirected to `/login`.
+2. User authenticates by:
+   - Sign up at `/signup` (creates a new organization, first user becomes `OWNER`)
+   - Login at `/login`
+   - Accept invite at `/invite/accept?token=...`
+3. After successful auth, user lands on `/dashboard`.
+4. Main sidebar navigation:
+   - `Dashboard`
+   - `Contacts`
+   - `Properties`
+   - `Deals`
+   - `Activities`
+   - `Team`
+
+## 2. Auth and Identity
+
+- Access token contains: `userId`, `organizationId`, `role`.
+- Multi-tenancy is enforced on API queries via `organizationId`.
+- Frontend keeps `token` and `refreshToken` in local storage.
+- On expired access token, frontend attempts `/auth/refresh`.
+
+## 3. Roles
+
+### OWNER
+- Full CRM read/write.
+- Full team management.
+- Can assign `OWNER` role to other members.
+- Cannot remove an `OWNER`.
+- Cannot change own role.
+- Cannot leave organization (must transfer ownership or delete org via future flow).
+
+### ADMIN
+- Full CRM read/write.
+- Team management with restrictions:
+  - Can invite users.
+  - Can manage `MEMBER`/`VIEWER`.
+  - Cannot assign `OWNER`.
+  - Cannot modify/remove `OWNER`.
+  - Cannot remove other `ADMIN`.
+
+### MEMBER
+- Full CRM read/write.
+- Can view team members.
+- Cannot manage invitations or roles.
+- Can leave organization.
+
+### VIEWER
+- Read-only CRM access.
+- Read-only team view.
+- Cannot create/update/delete CRM data.
+- Cannot manage invitations or roles.
+- Can leave organization.
+
+## 4. Capability Matrix
+
+| Area | OWNER | ADMIN | MEMBER | VIEWER |
+|---|---|---|---|---|
+| View Dashboard | Yes | Yes | Yes | Yes |
+| Create/Edit/Delete Contacts | Yes | Yes | Yes | No |
+| Create/Edit/Delete Properties | Yes | Yes | Yes | No |
+| Create/Edit/Delete Deals | Yes | Yes | Yes | No |
+| Move Deal Stage | Yes | Yes | Yes | No |
+| Create/Edit/Delete Activities | Yes | Yes | Yes | No |
+| Complete Activity | Yes | Yes | Yes | No |
+| View Team Members | Yes | Yes | Yes | Yes |
+| Invite Members | Yes | Yes | No | No |
+| Change Roles | Yes | Limited | No | No |
+| Remove Members | Yes | Limited | No | No |
+| Leave Organization | No | Yes | Yes | Yes |
+
+## 5. API Enforcement
+
+### Authentication
+
+- Protected routes use `onRequest: [fastify.authenticate]`.
+- Invalid/missing token returns `401`.
+
+### Role enforcement for CRM writes
+
+- `POST/PATCH/DELETE` on CRM resources (`contacts`, `properties`, `deals`, `activities`) require:
+  - `OWNER` or `ADMIN` or `MEMBER`
+- Implemented via shared RBAC guard:
+  - `apps/api/src/plugins/rbac.ts`
+
+### Team and invitation enforcement
+
+- Invitation create/list/cancel: `OWNER` and `ADMIN` only.
+- Role updates/removals:
+  - `OWNER` and `ADMIN` only.
+  - Admin cannot assign `OWNER`.
+  - Admin cannot modify/remove `OWNER`.
+  - Admin cannot remove another `ADMIN`.
 
-This is a example designed to help you quickly set up a Turborepo monorepo with a Next.js app and Prisma ORM. This is a community-maintained example. If you experience a problem, please submit a pull request with a fix. GitHub Issues will be closed.
+## 6. Frontend Behavior by Role
 
-## What's inside?
+Frontend mirrors backend permissions:
 
-This turborepo includes the following packages/apps:
+- `VIEWER` sees read-only banners on CRM pages.
+- Write buttons/forms are hidden for users without write permission.
+- Team page hides management controls unless user is `OWNER`/`ADMIN`.
+- Owner-only controls (assigning `OWNER`) are shown only to owners.
 
-### Apps and packages
+This avoids confusing UX and still relies on backend RBAC as the source of truth.
 
-- `web`: a [Next.js](https://nextjs.org/) app
-- `@repo/eslint-config`: `eslint` configurations (includes `eslint-config-next` and `eslint-config-prettier`)
-- `@repo/database`: [Prisma ORM](https://prisma.io/) to manage & access your database
-- `@repo/typescript-config`: `tsconfig.json`s used throughout the monorepo
+## 7. Invite-Based Onboarding Flow
 
-Each package/app is 100% [TypeScript](https://www.typescriptlang.org/).
+1. `OWNER`/`ADMIN` invites by email from `Team` page.
+2. Invitee opens `/invite/accept?token=...`.
+3. API validates token.
+4. Invitee sets password and profile.
+5. User is created in inviter's organization with invited role.
+6. Tokens are issued and user is redirected to `/dashboard`.
 
-### Utilities
+## 8. Navigation Summary by Role
 
-This turborepo has some additional tools already setup for you:
+All roles can navigate to all sidebar pages, but actions differ:
 
-- [TypeScript](https://www.typescriptlang.org/) for static type checking
-- [ESLint](https://eslint.org/) for code linting
-- [Prettier](https://prettier.io) for code formatting
-- [Prisma ORM](https://prisma.io/) for accessing the database
-- [Docker Compose](https://docs.docker.com/compose/) for a local MySQL database
+- `OWNER`/`ADMIN`/`MEMBER`: full workflow in CRM pages.
+- `VIEWER`: browse/search/read only.
+- `OWNER`/`ADMIN`: manage organization users in `Team`.
+- `MEMBER`/`VIEWER`: can view team and leave org (except owner).
 
-## Getting started
+## 9. Notes
 
-Follow these steps to set up and run your Turborepo project with Prisma ORM:
-
-### 1. Create a Turborepo project
-
-Start by creating a new Turborepo project using the following command:
-
-```sh
-npx create-turbo@latest -e with-prisma
-```
-
-Choose your desired package manager when prompted and a name for the app (e.g., `my-turborepo`). This will scaffold a new Turborepo project with Prisma ORM included and dependencies installed.
-
-Navigate to your project directory:
-
-```bash
-cd ./my-turborepo
-```
-
-### 2. Setup a local database with Docker Compose
-
-We use [Prisma ORM](https://prisma.io/) to manage and access our database. As such you will need a database for this project, either locally or hosted in the cloud.
-
-To make this process easier, a [`docker-compose.yml` file](./docker-compose.yml) is included to setup a MySQL server locally with a new database named `turborepo`:
-
-Start the MySQL database using Docker Compose:
-
-```sh
-docker-compose up -d
-```
-
-To change the default database name, update the `MYSQL_DATABASE` environment variable in the [`docker-compose.yml` file](/docker-compose.yml).
-
-### 3. Setup environment variables
-
-Once the database is ready, copy the `.env.example` file to the [`/packages/database`](./packages/database/) and [`/apps/web`](./apps/web/) directories as `.env`:
-
-```bash
-cp .env.example ./packages/database/.env
-cp .env.example ./apps/web/.env
-```
-
-This ensures Prisma has access to the `DATABASE_URL` environment variable, which is required to connect to your database.
-
-If you added a custom database name, or use a cloud based database, you will need to update the `DATABASE_URL` in your `.env` accordingly.
-
-### 4. Migrate your database
-
-Once your database is running, you’ll need to create and apply migrations to set up the necessary tables. Run the database migration command:
-
-```bash
-# Using npm
-npm run db:migrate:dev
-```
-
-<details>
-
-<summary>Expand for <code>yarn</code>, <code>pnpm</code> or <code>bun</code></summary>
-
-```bash
-# Using yarn
-yarn run db:migrate:dev
-
-# Using pnpm
-pnpm run db:migrate:dev
-
-# Using bun
-bun run db:migrate:dev
-```
-
-</details>
-
-You’ll be prompted to name the migration. Once you provide a name, Prisma will create and apply the migration to your database.
-
-> Note: The `db:migrate:dev` script (located in [packages/database/package.json](/packages/database/package.json)) uses [Prisma Migrate](https://www.prisma.io/migrate) under the hood.
-
-For production environments, always push schema changes to your database using the [`prisma migrate deploy` command](https://www.prisma.io/docs/orm/prisma-client/deployment/deploy-database-changes-with-prisma-migrate). You can find an example `db:migrate:deploy` script in the [`package.json` file](/packages/database/package.json) of the `database` package.
-
-### 5. Seed your database
-
-To populate your database with initial or fake data, use [Prisma's seeding functionality](https://www.prisma.io/docs/guides/database/seed-database).
-
-Update the seed script located at [`packages/database/src/seed.ts`](/packages/database/src/seed.ts) to include any additional data that you want to seed. Once edited, run the seed command:
-
-```bash
-# Using npm
-npm run db:seed
-```
-
-<details>
-
-<summary>Expand for <code>yarn</code>, <code>pnpm</code> or <code>bun</code></summary>
-
-```bash
-# Using yarn
-yarn run db:seed
-
-# Using pnpm
-pnpm run db:seed
-
-# Using bun
-bun run db:seed
-```
-
-</details>
-
-### 6. Build your application
-
-To build all apps and packages in the monorepo, run:
-
-```bash
-# Using npm
-npm run build
-```
-
-<details>
-
-<summary>Expand for <code>yarn</code>, <code>pnpm</code> or <code>bun</code></summary>
-
-```bash
-# Using yarn
-yarn run build
-
-# Using pnpm
-pnpm run build
-
-# Using bun
-bun run build
-```
-
-</details>
-
-### 7. Start the application
-
-Finally, start your application with:
-
-```bash
-yarn run dev
-```
-
-<details>
-
-<summary>Expand for <code>yarn</code>, <code>pnpm</code> or <code>bun</code></summary>
-
-```bash
-# Using yarn
-yarn run dev
-
-# Using pnpm
-pnpm run dev
-
-# Using bun
-bun run dev
-```
-
-</details>
-
-Your app will be running at `http://localhost:3000`. Open it in your browser to see it in action!
-
-You can also read the official [detailed step-by-step guide from Prisma ORM](https://pris.ly/guide/turborepo?utm_campaign=turborepo-example) to build a project from scratch using Turborepo and Prisma ORM.
-
-## Useful Links
-
-Learn more about the power of Turborepo:
-
-- [Tasks](https://turborepo.dev/docs/crafting-your-repository/running-tasks)
-- [Caching](https://turborepo.dev/docs/crafting-your-repository/caching)
-- [Remote Caching](https://turborepo.dev/docs/core-concepts/remote-caching)
-- [Filtering](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters)
-- [Configuration Options](https://turborepo.dev/docs/reference/configuration)
-- [CLI Usage](https://turborepo.dev/docs/reference/command-line-reference)
+- Authorization is enforced server-side first; frontend is UX alignment.
+- If a UI guard is bypassed, API still returns `403` for forbidden writes.
+- Any new endpoint should explicitly choose:
+  - read access roles
+  - write access roles
+  and use shared RBAC helpers.

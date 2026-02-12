@@ -2,6 +2,7 @@ import { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { prisma, OrganizationRole } from "@repo/database";
 import crypto from "crypto";
+import bcrypt from "bcrypt";
 
 const inviteSchema = z.object({
   email: z.string().email(),
@@ -10,7 +11,7 @@ const inviteSchema = z.object({
 
 const acceptInviteSchema = z.object({
   token: z.string(),
-  password: z.string().min(8),
+  password: z.string().min(1),
   firstName: z.string().optional(),
   lastName: z.string().optional(),
 });
@@ -44,24 +45,47 @@ export async function invitationRoutes(fastify: FastifyInstance) {
       // Check if user already exists in org
       const existingUser = await prisma.user.findUnique({
         where: { email },
+        select: {
+          id: true,
+          organizationId: true,
+          deletedAt: true,
+        },
       });
 
-      if (existingUser && existingUser.organizationId === organizationId) {
+      if (
+        existingUser &&
+        existingUser.organizationId === organizationId &&
+        !existingUser.deletedAt
+      ) {
         return reply
           .status(400)
           .send({ error: "User is already a member of this organization" });
       }
 
-      // Check if there's already a pending invitation
-      const existingInvite = await prisma.invitation.findFirst({
-        where: {
-          email,
-          organizationId,
-          acceptedAt: null,
-        },
+      if (
+        existingUser &&
+        existingUser.organizationId !== organizationId &&
+        !existingUser.deletedAt
+      ) {
+        return reply.status(400).send({
+          error:
+            "User already belongs to another organization. Ask them to leave it first or invite a different email.",
+        });
+      }
+
+      const now = new Date();
+      const expiresAt = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+
+      // Reuse existing invitation row if present (schema has unique [organizationId, email])
+      const existingInvite = await prisma.invitation.findUnique({
+        where: { organizationId_email: { organizationId, email } },
       });
 
-      if (existingInvite) {
+      if (
+        existingInvite &&
+        !existingInvite.acceptedAt &&
+        existingInvite.expiresAt > now
+      ) {
         return reply
           .status(400)
           .send({ error: "Pending invitation already exists for this email" });
@@ -70,17 +94,27 @@ export async function invitationRoutes(fastify: FastifyInstance) {
       // Generate invitation token
       const token = crypto.randomBytes(32).toString("hex");
 
-      // Create invitation
-      const invitation = await prisma.invitation.create({
-        data: {
-          email,
-          role: role as OrganizationRole,
-          token,
-          organizationId,
-          invitedBy: userId,
-          expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7 days
-        },
-      });
+      const invitation = existingInvite
+        ? await prisma.invitation.update({
+            where: { id: existingInvite.id },
+            data: {
+              role: role as OrganizationRole,
+              token,
+              invitedBy: userId,
+              expiresAt,
+              acceptedAt: null,
+            },
+          })
+        : await prisma.invitation.create({
+            data: {
+              email,
+              role: role as OrganizationRole,
+              token,
+              organizationId,
+              invitedBy: userId,
+              expiresAt,
+            },
+          });
 
       // TODO: Send email with invitation link
       // For now, return the token in response (for development)
@@ -185,6 +219,15 @@ export async function invitationRoutes(fastify: FastifyInstance) {
           .send({ error: "Invalid or expired invitation" });
       }
 
+      const existingUser = await prisma.user.findUnique({
+        where: { email: invitation.email },
+        select: {
+          id: true,
+          deletedAt: true,
+          passwordHash: true,
+        },
+      });
+
       return reply.send({
         valid: true,
         email: invitation.email,
@@ -192,6 +235,9 @@ export async function invitationRoutes(fastify: FastifyInstance) {
           name: invitation.organization.name,
         },
         role: invitation.role,
+        hasExistingAccount: Boolean(existingUser),
+        accountActive: Boolean(existingUser && !existingUser.deletedAt),
+        canDirectLogin: Boolean(existingUser?.passwordHash),
       });
     },
   );
@@ -218,45 +264,119 @@ export async function invitationRoutes(fastify: FastifyInstance) {
     // Check if user already exists
     const existingUser = await prisma.user.findUnique({
       where: { email: invitation.email },
+      select: {
+        id: true,
+        email: true,
+        firstName: true,
+        lastName: true,
+        role: true,
+        passwordHash: true,
+        organizationId: true,
+        deletedAt: true,
+      },
     });
 
+    const now = new Date();
+    let result:
+      | {
+          id: string;
+          email: string;
+          firstName: string | null;
+          lastName: string | null;
+          role: OrganizationRole;
+          organizationId: string;
+        }
+      | null = null;
+
     if (existingUser) {
-      return reply.status(400).send({
-        error:
-          "User already exists. Please login and accept the invitation from your dashboard.",
+      if (!existingUser.passwordHash) {
+        if (password.length < 8) {
+          return reply
+            .status(400)
+            .send({ error: "Password must be at least 8 characters" });
+        }
+      } else {
+        const validPassword = await bcrypt.compare(password, existingUser.passwordHash);
+        if (!validPassword) {
+          return reply.status(401).send({ error: "Invalid credentials" });
+        }
+      }
+
+      // A user can only belong to one active organization at a time.
+      if (
+        existingUser.organizationId !== invitation.organizationId &&
+        !existingUser.deletedAt
+      ) {
+        return reply.status(409).send({
+          error:
+            "This account already belongs to another organization. Leave that organization first, then accept this invitation.",
+        });
+      }
+
+      result = await prisma.$transaction(async (tx) => {
+        const user = await tx.user.update({
+          where: { id: existingUser.id },
+          data: {
+            firstName: existingUser.firstName ?? firstName,
+            lastName: existingUser.lastName ?? lastName,
+            passwordHash: existingUser.passwordHash
+              ? undefined
+              : await bcrypt.hash(password, 12),
+            organizationId: invitation.organizationId,
+            role: invitation.role,
+            emailVerified: true,
+            deletedAt: null,
+            lastLoginAt: now,
+          },
+        });
+
+        await tx.invitation.update({
+          where: { id: invitation.id },
+          data: { acceptedAt: now },
+        });
+
+        return user;
+      });
+    } else {
+      if (password.length < 8) {
+        return reply
+          .status(400)
+          .send({ error: "Password must be at least 8 characters" });
+      }
+
+      const passwordHash = await bcrypt.hash(password, 12);
+      result = await prisma.$transaction(async (tx) => {
+        const user = await tx.user.create({
+          data: {
+            email: invitation.email,
+            passwordHash,
+            firstName,
+            lastName,
+            organizationId: invitation.organizationId,
+            role: invitation.role,
+            emailVerified: true, // Auto-verify since they came through invitation
+            lastLoginAt: now,
+          },
+        });
+
+        await tx.invitation.update({
+          where: { id: invitation.id },
+          data: { acceptedAt: now },
+        });
+
+        return user;
       });
     }
 
-    // Create user
-    const bcrypt = await import("bcrypt");
-    const passwordHash = await bcrypt.hash(password, 12);
-
-    const result = await prisma.$transaction(async (tx) => {
-      const user = await tx.user.create({
-        data: {
-          email: invitation.email,
-          passwordHash,
-          firstName,
-          lastName,
-          organizationId: invitation.organizationId,
-          role: invitation.role,
-          emailVerified: true, // Auto-verify since they came through invitation
-        },
-      });
-
-      await tx.invitation.update({
-        where: { id: invitation.id },
-        data: { acceptedAt: new Date() },
-      });
-
-      return user;
-    });
-
     // Generate tokens
+    if (!result) {
+      return reply.status(500).send({ error: "Failed to accept invitation" });
+    }
+
     const accessToken = fastify.jwt.sign({
       userId: result.id,
-      organizationId: invitation.organizationId,
-      role: invitation.role,
+      organizationId: result.organizationId,
+      role: result.role,
     });
 
     const refreshToken = fastify.jwt.sign(

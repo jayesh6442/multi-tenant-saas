@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   Card,
   CardContent,
@@ -16,6 +17,7 @@ import { Input } from "../../components/ui/input";
 import { Button } from "../../components/ui/button";
 
 export default function SignupPage() {
+  const router = useRouter();
   const [formData, setFormData] = useState({
     email: "",
     password: "",
@@ -25,7 +27,13 @@ export default function SignupPage() {
   });
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
-  const { register } = useAuth();
+  const { register, token, isLoading: isAuthLoading } = useAuth();
+
+  useEffect(() => {
+    if (!isAuthLoading && token) {
+      router.replace("/dashboard");
+    }
+  }, [isAuthLoading, token, router]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -42,8 +50,16 @@ export default function SignupPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background p-4">
-      <Card className="w-full max-w-md">
+    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-background p-4">
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top,_hsl(var(--primary)/0.12),_transparent_55%)]" />
+      <div className="relative w-full max-w-lg">
+        <div className="mb-6 text-center">
+          <p className="text-sm font-medium uppercase tracking-wide text-muted-foreground">
+            Real Estate CRM
+          </p>
+          <h1 className="mt-2 text-3xl font-bold tracking-tight">Create your workspace</h1>
+        </div>
+        <Card className="border shadow-xl">
         <CardHeader className="space-y-1">
           <CardTitle className="text-2xl font-bold">Create Account</CardTitle>
           <CardDescription>
@@ -113,6 +129,7 @@ export default function SignupPage() {
                 onChange={(e) =>
                   setFormData({ ...formData, password: e.target.value })
                 }
+                minLength={8}
                 required
               />
             </div>
@@ -121,6 +138,10 @@ export default function SignupPage() {
             <Button type="submit" className="w-full" disabled={isLoading}>
               {isLoading ? "Creating account..." : "Create Account"}
             </Button>
+            <p className="text-center text-xs text-muted-foreground">
+              If you were invited to a team, use the invite link instead of
+              creating a new organization here.
+            </p>
             <p className="text-sm text-muted-foreground text-center">
               Already have an account?{" "}
               <Link href="/login" className="text-primary hover:underline">
@@ -129,7 +150,8 @@ export default function SignupPage() {
             </p>
           </CardFooter>
         </form>
-      </Card>
+        </Card>
+      </div>
     </div>
   );
 }

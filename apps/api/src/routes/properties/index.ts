@@ -1,6 +1,7 @@
 import { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { prisma, PropertyType, PropertyStatus } from "@repo/database";
+import { requireCrmWriteAccess } from "../../plugins/rbac";
 
 const createPropertySchema = z.object({
   address: z.string().min(1),
@@ -117,7 +118,7 @@ export async function propertyRoutes(fastify: FastifyInstance) {
   // Create property
   fastify.post(
     "/",
-    { onRequest: [fastify.authenticate] },
+    { onRequest: [fastify.authenticate, requireCrmWriteAccess] },
     async (request, reply) => {
       const { organizationId, userId } = request.user as JWTPayload;
       const data = createPropertySchema.parse(request.body);
@@ -142,7 +143,7 @@ export async function propertyRoutes(fastify: FastifyInstance) {
   // Update property
   fastify.patch(
     "/:id",
-    { onRequest: [fastify.authenticate] },
+    { onRequest: [fastify.authenticate, requireCrmWriteAccess] },
     async (request, reply) => {
       const { organizationId } = request.user as JWTPayload;
       const { id } = request.params as { id: string };
@@ -173,7 +174,7 @@ export async function propertyRoutes(fastify: FastifyInstance) {
   // Delete property (soft delete)
   fastify.delete(
     "/:id",
-    { onRequest: [fastify.authenticate] },
+    { onRequest: [fastify.authenticate, requireCrmWriteAccess] },
     async (request, reply) => {
       const { organizationId } = request.user as JWTPayload;
       const { id } = request.params as { id: string };

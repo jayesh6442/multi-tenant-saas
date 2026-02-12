@@ -1,6 +1,7 @@
 import { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { prisma, ContactType, ContactStatus } from "@repo/database";
+import { requireCrmWriteAccess } from "../../plugins/rbac";
 
 const createContactSchema = z.object({
   firstName: z.string().min(1),
@@ -116,7 +117,7 @@ export async function contactRoutes(fastify: FastifyInstance) {
   // Create contact
   fastify.post(
     "/",
-    { onRequest: [fastify.authenticate] },
+    { onRequest: [fastify.authenticate, requireCrmWriteAccess] },
     async (request, reply) => {
       const { organizationId, userId } = request.user as JWTPayload;
       const data = createContactSchema.parse(request.body);
@@ -141,7 +142,7 @@ export async function contactRoutes(fastify: FastifyInstance) {
   // Update contact
   fastify.patch(
     "/:id",
-    { onRequest: [fastify.authenticate] },
+    { onRequest: [fastify.authenticate, requireCrmWriteAccess] },
     async (request, reply) => {
       const { organizationId } = request.user as JWTPayload;
       const { id } = request.params as { id: string };
@@ -172,7 +173,7 @@ export async function contactRoutes(fastify: FastifyInstance) {
   // Delete contact (soft delete)
   fastify.delete(
     "/:id",
-    { onRequest: [fastify.authenticate] },
+    { onRequest: [fastify.authenticate, requireCrmWriteAccess] },
     async (request, reply) => {
       const { organizationId } = request.user as JWTPayload;
       const { id } = request.params as { id: string };
